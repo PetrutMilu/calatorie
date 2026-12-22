@@ -1,5 +1,5 @@
 // Keeps the whole app on the phone, so it opens with no internet.
-const CACHE = "calatorie-e3d127248e8a";
+const CACHE = "calatorie-89cc6e203cca";
 const FILES = ["./", "data.bin", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];
 
 self.addEventListener("install", e => {
