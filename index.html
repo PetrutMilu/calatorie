@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0b7a75">
+<title>Călătorie</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { background: #f1ece2; color: #17262e; font: 17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    display: flex; align-items: center; justify-content: center; }
+  @media (prefers-color-scheme: dark) { body { background: #0b151a; color: #e9f0ef; } input { background: #132128; color: #e9f0ef; border-color: #24383f; } }
+  main { width: min(92vw, 380px); text-align: center; padding: 24px 0; }
+  img { border-radius: 22px; }
+  h1 { font-size: 26px; margin: 14px 0 6px; }
+  p { margin: 8px 0; }
+  form { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+  input { font: inherit; font-family: ui-monospace, "Roboto Mono", Consolas, monospace; text-align: center; padding: 14px 10px;
+    border: 1px solid #c9bfa9; border-radius: 12px; background: #fffdf8; color: inherit; }
+  button { font: inherit; font-weight: 600; padding: 14px 10px; border: 0; border-radius: 12px; background: #0b7a75; color: #fff; }
+  button[disabled] { opacity: .6; }
+  #install { background: transparent; color: inherit; border: 1px solid currentColor; margin-top: 18px; width: 100%; }
+  #err { color: #b3261e; min-height: 1.5em; font-weight: 600; }
+  .small { font-size: 14px; opacity: .75; }
+</style>
+</head>
+<body>
+<main>
+  <img src="icon-192.png" alt="" width="96" height="96">
+  <h1>Călătorie</h1>
+  <p id="msg">Se deschide…</p>
+  <form id="f" hidden>
+    <input id="p" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="parola" aria-label="Parola">
+    <button id="b">Deschide</button>
+  </form>
+  <p id="err" role="alert"></p>
+  <button id="install" type="button" hidden>Pune icoana pe ecran</button>
+  <p id="hint" class="small" hidden>Icoana: meniul ⋮ din Chrome, apoi „Adaugă pe ecranul de pornire”.</p>
+</main>
+<script>
+(() => {
+  const SALT = "dc4884e602e11e6b19112c42dccc4ebd", ITER = 600000, KEYNAME = "cheie-calatorie";
+  const $ = id => document.getElementById(id);
+  const hex = h => new Uint8Array(h.match(/../g).map(x => parseInt(x, 16)));
+  const b64 = { to: u => btoa(String.fromCharCode(...u)), from: s => Uint8Array.from(atob(s), c => c.charCodeAt(0)) };
+  let data = null, ask = null;
+
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
+
+  addEventListener("beforeinstallprompt", e => { e.preventDefault(); ask = e; $("install").hidden = false; $("hint").hidden = true; });
+  $("install").onclick = async () => { if (!ask) return; ask.prompt(); await ask.userChoice; ask = null; $("install").hidden = true; };
+
+  async function load() {
+    if (data) return data;
+    const r = await fetch("data.bin");
+    if (!r.ok) throw new Error("net");
+    return (data = new Uint8Array(await r.arrayBuffer()));
+  }
+  async function keyOf(pass) {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveBits"]);
+    return new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: hex(SALT), iterations: ITER }, base, 256));
+  }
+  async function open(raw) {
+    const buf = await load();
+    const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+    const zipped = await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12) }, key, buf.slice(12));
+    const stream = new Blob([zipped]).stream().pipeThrough(new DecompressionStream("gzip"));
+    return await new Response(stream).text();
+  }
+  function show(html) { document.open(); document.write(html); document.close(); }
+  function form(text) {
+    $("msg").textContent = text; $("f").hidden = false;
+    if (!ask && !matchMedia("(display-mode: standalone)").matches) $("hint").hidden = false;
+    $("p").focus();
+  }
+
+  $("f").onsubmit = async e => {
+    e.preventDefault();
+    const pass = $("p").value.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (!pass) return;
+    $("b").disabled = true; $("err").textContent = ""; $("b").textContent = "Se verifică…";
+    try {
+      const raw = await keyOf(pass);
+      let html;
+      try { html = await open(raw); }
+      catch (x) { $("err").textContent = x.message === "net" || x instanceof TypeError ? "Nu pot aduce datele. Verifică internetul." : "Parolă greșită."; return; }
+      try { localStorage.setItem(KEYNAME, b64.to(raw)); } catch (x) {}
+      show(html);
+    } finally { if ($("b")) { $("b").disabled = false; $("b").textContent = "Deschide"; } }
+  };
+
+  (async () => {
+    let saved = null;
+    try { saved = localStorage.getItem(KEYNAME); } catch (e) {}
+    if (saved) { try { return show(await open(b64.from(saved))); } catch (e) {} }
+    form("Scrie parola. Se cere o singură dată pe acest telefon.");
+  })();
+})();
+</script>
+</body>
+</html>
